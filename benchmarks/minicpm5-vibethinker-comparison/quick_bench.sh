@@ -15,6 +15,55 @@ MODELS=(
 
 PORT_START=38890
 
+# PIDs of llama-server instances launched by this script, stored as "pid:port".
+# Only PIDs in this list are ever signalled; the cmdline check guards against a
+# recycled PID or a server started by somebody else.
+SERVER_PIDS=()
+
+is_our_server() {
+  local pid=$1 port=$2 cmd
+  [[ -r "/proc/$pid/cmdline" ]] || return 1
+  cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) || return 1
+  [[ "$cmd" == *"$BASE_DIR/llama-server"* && "$cmd" == *"--port $port "* ]]
+}
+
+stop_server() {
+  local pid=$1 port=$2 entry kept=()
+  if is_our_server "$pid" "$port"; then
+    kill "$pid" 2>/dev/null || true
+  fi
+  for entry in "${SERVER_PIDS[@]}"; do
+    [[ "${entry%%:*}" == "$pid" ]] || kept+=("$entry")
+  done
+  SERVER_PIDS=("${kept[@]}")
+  return 0
+}
+
+stop_servers() {
+  local entry pid port
+  for entry in "${SERVER_PIDS[@]}"; do
+    pid=${entry%%:*}
+    port=${entry##*:}
+    stop_server "$pid" "$port"
+  done
+  SERVER_PIDS=()
+  return 0
+}
+
+on_exit() {
+  local rc=$?
+  stop_servers
+  return "$rc"
+}
+
+# Clean up on every normal/abnormal exit. INT/TERM/HUP keep their conventional
+# exit codes; ERR cleans up but does not change the script's exit status.
+trap on_exit EXIT
+trap stop_servers ERR
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
 echo "=== MiniCPM5 Quick Benchmark — xwing localhost ==="
 echo "Host: $(hostname) - $(cat /proc/cpuinfo | grep 'model name' | head -1)"
 echo "Memory: $(free -h | grep Mem | awk '{print $2}')"
@@ -30,16 +79,51 @@ for model_def in "${MODELS[@]}"; do
   echo "Path: $MODEL_DIR/$path"
   echo "Port: $port"
 
-  # Quick start with minimal config for speed test
-  setsid "$BASE_DIR/llama-server" \
+  # `setsid` may fork, so $! is not necessarily the llama-server PID. A tiny
+  # wrapper writes the real PID from inside the new session, then execs the
+  # server (exec keeps that PID).
+  pidfile="/tmp/minicpm5_bench_${name}.pid"
+  rm -f "$pidfile"
+
+  # Defer signals until the new PID is tracked. Without this, a signal in the
+  # launch window could run the cleanup trap before the server is registered
+  # and leave it running. The signal is replayed after registration.
+  pending_signal=""
+  trap 'pending_signal=INT' INT
+  trap 'pending_signal=TERM' TERM
+  trap 'pending_signal=HUP' HUP
+  trap '' ERR
+
+  setsid bash -c 'echo "$$" > "$1"; exec "${@:2}"' _ "$pidfile" \
+    "$BASE_DIR/llama-server" \
     -m "$MODEL_DIR/$path" \
-    --host 127.0.0.1 --port $port \
+    --host 127.0.0.1 --port "$port" \
     -ngl 99 -c 2048 \
     --no-warmup --no-webui \
     > "/tmp/minicpm5_bench_${name}.log" 2>&1 &
 
-  pid=$!
+  launcher_pid=$!
+  pid=""
+  for i in {1..20}; do
+    if [[ -s "$pidfile" ]]; then
+      pid=$(cat "$pidfile")
+      break
+    fi
+    sleep 0.1
+  done
+  [[ -n "$pid" ]] || pid=$launcher_pid
+  SERVER_PIDS+=("$pid:$port")
+
+  trap stop_servers ERR
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
   echo "Started PID: $pid"
+  case "$pending_signal" in
+    INT) exit 130 ;;
+    TERM) exit 143 ;;
+    HUP) exit 129 ;;
+  esac
 
   # Wait for server
   for i in {1..30}; do
@@ -63,8 +147,8 @@ for model_def in "${MODELS[@]}"; do
   end_time=$(date +%s)
   echo "Response time: $((end_time - start_time))s"
 
-  # Stop server
-  kill $pid 2>/dev/null || true
+  # Stop server (and drop it from the tracked list)
+  stop_server "$pid" "$port"
   echo "Stopped $name (PID $pid)"
   echo ""
 done
