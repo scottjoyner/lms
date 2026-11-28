@@ -23,8 +23,15 @@ bash benchmarks/minicpm5-vibethinker-comparison/quick_bench.sh
 For each model the script starts a server on a loopback port, waits for
 `/v1/models`, sends a single `Say OK briefly.` request (`max_tokens=10`,
 `temperature=0`), and then stops the server. Per-model server logs are written
-to `/tmp/minicpm5_bench_*.log`. Because the script uses `setsid`, check for
-leftover `llama-server` processes after a run if a probe fails.
+to `/tmp/minicpm5_bench_*.log`.
+
+Cleanup: the script records the PID of every `llama-server` it starts (using a
+small wrapper, since `setsid` may fork and make `$!` unreliable) and stops those
+PIDs on normal exit and on `ERR`, `INT`, `TERM`, or `HUP`. Before signalling, it
+verifies the PID still belongs to that script's server on that port, so an
+unrelated `llama-server` is never killed. Exit codes and output are unchanged.
+A `SIGKILL` of the script (or a machine crash) cannot run traps, so an
+occasional manual check for leftover `llama-server` processes is still prudent.
 
 ## Verified results (xwing, backend 2.34.0)
 
