@@ -145,8 +145,14 @@ def build_plan(
 def _int_value(value: Any, default: int = 0) -> int:
     try:
         return int(float(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
+
+
+def _finite_float(value: Any, default: float) -> float:
+    """Parse a metric but treat NaN/infinity as missing, never as a passing value."""
+    parsed = _base.float_value(value, default)
+    return parsed if math.isfinite(parsed) else default
 
 
 def _reliability_failures(metrics: Mapping[str, Any]) -> List[str]:
@@ -158,17 +164,17 @@ def _reliability_failures(metrics: Mapping[str, Any]) -> List[str]:
         failures.append("reliability_fingerprint_missing_or_invalid")
     if _int_value(metrics.get("valid_trials")) < 3:
         failures.append("fewer_than_three_valid_trials")
-    if _base.float_value(metrics.get("sample_completeness")) < 1.0:
+    if _finite_float(metrics.get("sample_completeness"), 0.0) < 1.0:
         failures.append("incomplete_measurement_matrix")
-    if _base.float_value(metrics.get("trial_retry_rate"), 1.0) > 0.25:
+    if _finite_float(metrics.get("trial_retry_rate"), 1.0) > 0.25:
         failures.append("trial_retry_rate_above_0.25")
-    if _base.float_value(metrics.get("trial_tps_cv"), 1.0) > 0.20:
+    if _finite_float(metrics.get("trial_tps_cv"), 1.0) > 0.20:
         failures.append("throughput_trial_cv_above_0.20")
-    if _base.float_value(metrics.get("trial_ttft_cv"), 1.0) > 0.35:
+    if _finite_float(metrics.get("trial_ttft_cv"), 1.0) > 0.35:
         failures.append("ttft_trial_cv_above_0.35")
-    if _base.float_value(metrics.get("tps_relative_mad"), 1.0) > 0.25:
+    if _finite_float(metrics.get("tps_relative_mad"), 1.0) > 0.25:
         failures.append("throughput_relative_mad_above_0.25")
-    if _base.float_value(metrics.get("ttft_relative_mad"), 1.0) > 0.25:
+    if _finite_float(metrics.get("ttft_relative_mad"), 1.0) > 0.25:
         failures.append("ttft_relative_mad_above_0.25")
     if _int_value(metrics.get("benchmark_exit_code"), default=1) != 0:
         failures.append("benchmark_process_failed")
@@ -196,7 +202,7 @@ def select_loadout(
         gates["measurement_reliability"] = not reliability_failures
         item["gates"] = gates
         reliability_score = (
-            _base.float_value(metrics.get("reliability_score"))
+            _finite_float(metrics.get("reliability_score"), 0.0)
             if isinstance(metrics, Mapping)
             else 0.0
         )
