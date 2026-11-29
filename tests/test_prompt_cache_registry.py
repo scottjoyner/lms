@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import json
+
+import pytest
+
+from lms_agent_bench.prompt_cache_cli import _tokens
 from lms_agent_bench.prompt_cache_identity import (
     build_compatibility_manifest,
     build_prefix_sequence,
@@ -81,6 +86,29 @@ def test_prefix_identity_is_exact():
     assert len(sequence.blocks) == 3
     assert sequence.blocks[1].cumulative_token_count == 8
     assert sequence.sequence_hash != changed.sequence_hash
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        ([True, 2], r"token_ids\[0\] must be an integer"),
+        ([-1, 2], r"token_ids\[0\] is outside uint64 range"),
+        ([1, 2**64], r"token_ids\[1\] is outside uint64 range"),
+    ],
+)
+def test_invalid_token_ids_fail_closed(tmp_path, raw, message):
+    with pytest.raises(ValueError, match=message):
+        build_prefix_sequence(raw, "sha256:" + HASH_A)
+    tokens_path = tmp_path / "tokens.json"
+    tokens_path.write_text(json.dumps(raw))
+    with pytest.raises(ValueError, match=message):
+        _tokens(tokens_path)
+
+
+def test_token_file_accepts_valid_ids(tmp_path):
+    tokens_path = tmp_path / "tokens.json"
+    tokens_path.write_text(json.dumps({"token_ids": [1, 2]}))
+    assert _tokens(tokens_path) == [1, 2]
 
 
 def test_content_addressed_store_is_atomic_and_deduplicates(tmp_path):

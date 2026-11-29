@@ -111,6 +111,16 @@ def _token_bytes(token_ids: Sequence[int]) -> bytes:
     return bytes(payload)
 
 
+def validate_token_ids(token_ids: Sequence[int]) -> list[int]:
+    """Normalize token IDs after validating the raw values.
+
+    Validating before coercion prevents booleans (``True`` -> 1) and other
+    invalid values from silently changing the resulting cache identity.
+    """
+    _token_bytes(token_ids)
+    return [int(item) for item in token_ids]
+
+
 def build_prefix_sequence(
     token_ids: Sequence[int],
     compatibility_hash: str,
@@ -124,8 +134,7 @@ def build_prefix_sequence(
     if isinstance(block_size, bool) or int(block_size) <= 0:
         raise ValueError("block_size must be positive")
     block_size = int(block_size)
-    normalized = [int(item) for item in token_ids]
-    _token_bytes(normalized)
+    normalized = validate_token_ids(token_ids)
     compatibility_digest = bytes.fromhex(compatibility_hash[7:])
     parent_digest = bytes(32)
     parent_hash: Optional[str] = None

@@ -13,6 +13,7 @@ from lms_agent_bench.prompt_cache_identity import (
     DEFAULT_BLOCK_SIZE,
     build_compatibility_manifest,
     require_sha256,
+    validate_token_ids,
 )
 from lms_agent_bench.prompt_cache_registry import (
     REGISTRY_SCHEMA_VERSION,
@@ -55,7 +56,7 @@ def _tokens(path: Path) -> list[int]:
         value = value.get("token_ids")
     if not isinstance(value, list):
         raise ValueError("token ID file must be a list or {'token_ids': [...]}")
-    return [int(item) for item in value]
+    return validate_token_ids(value)
 
 
 def _recorder(args: argparse.Namespace) -> PromptCacheRecorder:
