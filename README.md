@@ -12,6 +12,7 @@ profile import, and live admission.
 ```text
 lms-agent                          Agent-facing doctor/probe/profile/route CLI
 lms-bench                          Reliability-first benchmark CLI
+lms-bench-endpoints                Persistent local registry of known LM Studio endpoints
 lms-fleet                          Hardware observation, planning, and selection
 lms-fleet-bench                    Guarded loopback candidate execution
 lms-fleet-models                   Model inventory and selected-model hashing
@@ -19,12 +20,15 @@ lms-fleet-rollout                  Low-level census-validated SSH rollout
 lms-fleet-operator                 Hardened fleet observation workflow
 lms-fleet-attest                   OpenSSH sign/verify fleet evidence
 lms-fleet-gate                     Collected-archive release gate
+lms-fleet-routing-matrix           Non-admitting fleet capability and routing matrix artifact
 lms-loadout-matrix                 Exact model/runtime loadout matrices
 lms-loadout-compare                Separate quality and throughput comparisons
 lms-hermes-bench                   Secret-safe Hermes MCP intelligence suites
 lms-loadout-qualify                Combined exact-loadout evidence gate
 lms-loadout-qualification-run      One-run throughput and Hermes orchestration
 lms-loadout-qualification-attest   OpenSSH sign/verify qualification evidence
+lms-runtime-canary                 Validate, run, and verify transactional candidate lifecycle
+lms-runtime-canary-attest          Sign and verify canary/rollback evidence
 lms-prompt-cache                   Record-only prompt-prefix/KV registry
 ```
 
